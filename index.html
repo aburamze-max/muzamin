@@ -35,6 +35,7 @@
     </div>
     <div class="row actions">
       <button id="buildBtn" class="primary" type="button">جهّز السكريبت</button>
+      <button id="promptBtn" class="ghost" type="button">انسخ البرومبت (بدون مفتاح)</button>
       <button id="settingsToggle" class="ghost" type="button">⚙ المعايرة</button>
     </div>
 
@@ -54,7 +55,7 @@
     <h2><span class="step-num">✦</span> الذكاء الاصطناعي (Gemini)</h2>
     <label class="chk big"><input type="checkbox" id="aiEnabled"> حلّل النص بالذكاء الاصطناعي بدل القواعد الثابتة (وضع Eleven v4)</label>
     <div id="aiBody" hidden>
-      <p class="hint">أدخل مفتاح Gemini API مجاني من Google AI Studio. يُحفظ في متصفحك فقط، ولا يُكتب في الرابط ولا يُرسل إلا إلى Google عند الاستخدام.</p>
+      <p class="hint">اختياري: مفتاح Gemini API من Google AI Studio. يُحفظ في متصفحك فقط، ولا يُكتب في الرابط ولا يُرسل إلا إلى Google عند الاستخدام.</p>
       <div class="row">
         <label class="fld"><span>مفتاح Gemini API</span><input id="aiKey" type="password" dir="ltr" placeholder="المفتاح هنا" autocomplete="off"></label>
         <button id="aiSave" class="ghost" type="button">حفظ</button>
@@ -62,7 +63,7 @@
         <button id="aiClear" class="ghost" type="button">مسح</button>
       </div>
       <p class="hint" id="aiStatus">لا يوجد مفتاح محفوظ.</p>
-      <p class="hint">خطوات جلب مفتاح مجاني: 1) افتح <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">aistudio.google.com/api-keys</a> وسجّل دخولك بحساب Google. 2) اضغط Create API key. 3) انسخ المفتاح والصقه هنا. مجاني وبدون بطاقة (في الطبقة المجانية قد تستخدم Google النصوص المُرسلة لتحسين منتجاتها).</p>
+      <p class="hint">خطوات جلب المفتاح: 1) افتح <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">aistudio.google.com/api-keys</a> وسجّل دخولك بحساب Google. 2) اضغط Create API key. 3) انسخ المفتاح والصقه هنا. حسب وثائق Google الرسمية فيه طبقة مجانية (Free Tier) متاحة في السعودية للنماذج المحددة في صفحة الأسعار، لكن الشروط تتغير وقد يطلب منك Google ربط الفوترة؛ إن طلب بطاقة أو دفعاً فلا تكمل. الطبقة المجانية قد تستخدم نصوصك لتحسين منتجات Google. <b>البديل المضمون بلا مفتاح:</b> زر «انسخ البرومبت» ثم الصقه في ChatGPT أو Gemini أو Claude.</p>
     </div>
   </section>
 
