@@ -60,7 +60,7 @@
     $('aiEnabled').checked = ai.enabled;
     $('aiBody').hidden = !ai.enabled;
     $('aiKey').value = ai.key;
-    if (ai.key) aiStatus('مفتاح محفوظ (مخفي). النموذج الافتراضي: <span dir="ltr">gemini-4-hydrogen</span> — مجاني.', true);
+    if (ai.key) aiStatus('مفتاح محفوظ (مخفي). النموذج الافتراضي: <span dir="ltr">gemini-4-hydrogen</span> — حسب الطبقة المجانية من Google إن توفرت لحسابك.', true);
     else aiStatus('لا يوجد مفتاح محفوظ.');
   }
   $('aiEnabled').onchange = function () {
@@ -273,6 +273,15 @@
       document.body.removeChild(ta); done();
     }
   }
+  $('promptBtn').onclick = function () {
+    var text = $('fullText').value.trim();
+    if (!text) { alert('الصق النص أولاً'); return; }
+    var target = C.parseDuration($('totalTarget').value);
+    if (!target || target <= 0) { alert('أدخل المدة المطلوبة، مثال: 2:00'); return; }
+    var src = $('stripTashkeel').checked ? C.stripDiacritics(text) : text;
+    var pr = C.buildGeminiPrompt(src, target, { rate: state.rate });
+    copyText(pr.systemInstruction + '\n\n' + pr.userPrompt, this, 'انسخ البرومبت (بدون مفتاح)');
+  };
   $('copyBtn').onclick = function () { copyText($('output').value, this, 'نسخ السكريبت كاملاً'); };
   $('downloadTxt').onclick = function () {
     var blob = new Blob([$('output').value], { type: 'text/plain;charset=utf-8' });
