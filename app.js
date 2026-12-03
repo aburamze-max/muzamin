@@ -40,24 +40,161 @@
     }
   };
 
+  // ---------- Gemini AI mode ----------
+  var AI_LS = 'muzamin.gemini';
+  var ai = { key: '', enabled: false };
+  try {
+    var aSaved = JSON.parse(localStorage.getItem(AI_LS) || '{}');
+    if (aSaved.key) ai.key = aSaved.key;
+    ai.enabled = !!(aSaved.enabled && aSaved.key);
+  } catch (e) {}
+  function persistAi() {
+    try { localStorage.setItem(AI_LS, JSON.stringify({ key: ai.key, enabled: ai.enabled })); } catch (e) {}
+  }
+  function aiStatus(msg, ok) {
+    var el = $('aiStatus');
+    el.innerHTML = msg;
+    el.style.color = ok === true ? 'var(--ok)' : ok === false ? 'var(--bad)' : '';
+  }
+  function refreshAiUi() {
+    $('aiEnabled').checked = ai.enabled;
+    $('aiBody').hidden = !ai.enabled;
+    $('aiKey').value = ai.key;
+    if (ai.key) aiStatus('مفتاح محفوظ (مخفي). النموذج الافتراضي: <span dir="ltr">gemini-4-hydrogen</span> — مجاني.', true);
+    else aiStatus('لا يوجد مفتاح محفوظ.');
+  }
+  $('aiEnabled').onchange = function () {
+    ai.enabled = this.checked;
+    $('aiBody').hidden = !ai.enabled;
+    persistAi();
+  };
+  $('aiSave').onclick = function () {
+    var k = $('aiKey').value.trim();
+    if (!k) { aiStatus('الصق المفتاح أولاً.', false); return; }
+    ai.key = k; ai.enabled = true; persistAi(); refreshAiUi();
+    aiStatus('حُفظ المفتاح في متصفحك فقط ✓ — اضغط «اختبار المفتاح» للتأكد.', true);
+  };
+  $('aiClear').onclick = function () {
+    ai.key = ''; ai.enabled = false; persistAi(); refreshAiUi();
+    aiStatus('مُسح المفتاح من المتصفح.');
+  };
+  $('aiTest').onclick = function () {
+    var k = $('aiKey').value.trim();
+    if (!k) { aiStatus('أدخل المفتاح أولاً.', false); return; }
+    aiStatus('يجرى الاختبار…');
+    var prevKey = ai.key; ai.key = k;
+    callGemini('Answer with one word.', 'Say: تم', C.GEMINI_MODELS).then(function (r) {
+      aiStatus('المفتاح يعمل ✓ (النموذج: <span dir="ltr">' + r.model + '</span>)', true);
+    }).catch(function (e) {
+      aiStatus('فشل الاختبار: ' + (e.message || e), false);
+    }).then(function () { ai.key = prevKey; });
+  };
+  refreshAiUi();
+
+  // Gemini Interactions API: key travels in the x-goog-api-key header, never in the URL (per ai.google.dev/api/rest)
+  function extractInteractionText(data) {
+    if (!data) return '';
+    if (typeof data.output_text === 'string' && data.output_text) return data.output_text;
+    var steps = data.steps || [];
+    for (var s = steps.length - 1; s >= 0; s--) {
+      var st = steps[s];
+      if (typeof st.text === 'string' && st.text) return st.text;
+      var c = st.content;
+      if (typeof c === 'string' && c) return c;
+      if (Array.isArray(c)) {
+        var texts = c.filter(function (p) { return p && p.type === 'text' && typeof p.text === 'string'; })
+                     .map(function (p) { return p.text; });
+        if (texts.length) return texts.join('');
+      }
+    }
+    return '';
+  }
+  function callGemini(systemInstruction, userPrompt, models) {
+    var i = 0;
+    function attempt() {
+      if (i >= models.length) return Promise.reject(new Error('تعذّر الوصول إلى نماذج Gemini'));
+      var model = models[i++];
+      var ctrl = new AbortController();
+      var timer = setTimeout(function () { ctrl.abort(); }, 30000);
+      return fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key },
+        body: JSON.stringify({ model: model, system_instruction: systemInstruction, input: userPrompt }),
+        signal: ctrl.signal
+      }).then(function (resp) {
+        clearTimeout(timer);
+        return resp.json().then(function (data) {
+          if (!resp.ok) {
+            var msg = (data && data.error && data.error.message) ? data.error.message : ('HTTP ' + resp.status);
+            var err = new Error(msg); err.status = resp.status; throw err;
+          }
+          var text = extractInteractionText(data);
+          if (!text) { var e2 = new Error('رد فارغ من النموذج'); e2.status = 200; throw e2; }
+          return { text: text, model: model, status: data.status };
+        });
+      }).catch(function (e) {
+        clearTimeout(timer);
+        if (e.name === 'AbortError') throw new Error('انتهت مهلة الاتصال بـ Gemini');
+        if (e.status === 401 || e.status === 403) throw new Error('المفتاح غير صالح أو مرفوض (' + e.status + ')');
+        if (i < models.length && (e.status === 404 || e.status === 429 || e.status >= 500 || e.status === 200)) return attempt();
+        throw e;
+      });
+    }
+    return attempt();
+  }
+
   var lastResult = null;
 
   // ---------- build ----------
-  $('buildBtn').onclick = function () {
+  function setBusy(on) {
+    $('buildBtn').disabled = on;
+    $('buildBtn').textContent = on ? 'يحلّل Gemini…' : 'جهّز السكريبت';
+  }
+  function finishBuild(r) {
+    lastResult = r;
+    $('output').value = r.tagged;
+    $('step2').hidden = false;
+    renderSummary(r);
+    $('step2').scrollIntoView({ behavior: 'smooth' });
+  }
+  function doBuild() {
     var text = $('fullText').value.trim();
     if (!text) { alert('الصق النص أولاً'); return; }
     var target = C.parseDuration($('totalTarget').value);
     if (!target || target <= 0) { alert('أدخل المدة المطلوبة، مثال: 2:00'); return; }
-    lastResult = C.buildScript(text, target, {
-      rate: state.rate,
-      model: state.model,
-      stripTashkeel: $('stripTashkeel').checked
-    });
-    $('output').value = lastResult.tagged;
-    $('step2').hidden = false;
-    renderSummary(lastResult);
-    $('step2').scrollIntoView({ behavior: 'smooth' });
-  };
+    var opts = { rate: state.rate, model: state.model, stripTashkeel: $('stripTashkeel').checked };
+    if (ai.enabled && ai.key && state.model === 'v4' && window.fetch) {
+      setBusy(true);
+      var srcText = opts.stripTashkeel ? C.stripDiacritics(text) : text;
+      var pr = C.buildGeminiPrompt(srcText, target, { rate: state.rate });
+      callGemini(pr.systemInstruction, pr.userPrompt, pr.models).then(function (resp) {
+        var tagged = C.cleanGeminiScript(resp.text);
+        if (tagged.indexOf('<break') >= 0) throw new Error('رد Gemini احتوى وسوم break غير مدعومة في v4');
+        if (!C.wordsPreserved(srcText, tagged)) throw new Error('Gemini غيّر كلمات النص');
+        var est = C.estimateSeconds(tagged, state.rate, 1, 'v4');
+        var delta = Math.round(state.rate * (target - est.totalSec));
+        var warnings = [];
+        if (Math.abs(est.totalSec - target) > 3) warnings.push(delta < 0 ? 'too-long' : 'too-short');
+        var tags = tagged.match(/\[[^\]\n]{1,60}\]/g) || [];
+        finishBuild({
+          tagged: tagged, speed: null, estSec: est.totalSec, pauseSec: est.pauseSec,
+          words: C.countWords(tagged), topic: C.detectTopic(srcText), tagsUsed: tags,
+          warnings: warnings, wordDelta: warnings.length ? delta : 0, model: 'v4',
+          source: 'gemini', aiModel: resp.model
+        });
+      }).catch(function (err) {
+        var r = C.buildScript(text, target, opts);
+        r.source = 'rules';
+        r.aiError = err && err.message ? err.message : String(err);
+        finishBuild(r);
+      }).then(function () { setBusy(false); });
+    } else {
+      var r = C.buildScript(text, target, opts);
+      r.source = 'rules';
+      finishBuild(r);
+    }
+  }
+  $('buildBtn').onclick = doBuild;
 
   function renderSummary(r) {
     var topicTxt = r.topic.label + (r.topic.confident ? '' : ' (تخمين، عدّل الوسوم كما يناسبك)');
@@ -75,7 +212,13 @@
     } else {
       warnTxt = '<span style="color:var(--ok)">المدة المتوقعة مطابقة للهدف ✓</span>';
     }
+    var srcTxt = r.source === 'gemini'
+      ? '<span style="color:var(--ok)">التجهيز: الذكاء الاصطناعي Gemini (<span dir="ltr">' + (r.aiModel || '') + '</span>)</span>'
+      : (r.aiError
+        ? '<span style="color:var(--warn)">التجهيز: القواعد المحلية — تعذّر Gemini (' + r.aiError + ')</span>'
+        : '<span>التجهيز: القواعد المحلية</span>');
     $('summaryBar').innerHTML =
+      srcTxt +
       '<span>الأسلوب المكتشف: <b>' + topicTxt + '</b></span>' +
       '<span>الوسوم: <b dir="ltr">' + tagsTxt + '</b></span>' +
       '<span>الكلمات: <b>' + r.words + '</b></span>' +
@@ -199,11 +342,58 @@
       $('buildBtn').click();
       t('speed badge rendered', /Speed \d/.test($('speedBadge').textContent));
       setModel('v4');
+      // Gemini pure helpers
+      var gp = C.buildGeminiPrompt('نص تجريبي قصير.', 30, { rate: 2.4 });
+      t('prompt builder: models + text + no-break rule', gp.models.length >= 1 && gp.userPrompt.indexOf('نص تجريبي قصير') >= 0 && gp.systemInstruction.indexOf('break') >= 0);
+      t('prompt defaults to a free-tier model', gp.models[0] === 'gemini-4-hydrogen');
+      t('wordsPreserved accepts tags+ellipses', C.wordsPreserved('جملة أولى قصيرة. جملة ثانية فيها فضول؟', '[curious] جملة أولى قصيرة… جملة ثانية فيها فضول؟'));
+      t('wordsPreserved rejects changed words', !C.wordsPreserved('جملة أولى قصيرة.', 'جملة أولى مختلفة.'));
+      t('cleanGeminiScript strips fences', C.cleanGeminiScript('```\n[calm] مرحبا\n```') === '[calm] مرحبا');
     } catch (err) {
       out.push('FAIL exception: ' + err.message);
     }
-    var pre = $('selftest-result');
-    pre.hidden = false;
-    pre.textContent = 'SELFTEST\n' + out.join('\n') + '\n' + (out.every(function (l) { return l.indexOf('PASS') === 0; }) ? 'ALL PASS' : 'HAS FAILURES');
+    function renderOut() {
+      var pre = $('selftest-result');
+      pre.hidden = false;
+      pre.textContent = 'SELFTEST\n' + out.join('\n') + '\n' + (out.every(function (l) { return l.indexOf('PASS') === 0 || l.indexOf('SKIP') === 0; }) ? 'ALL PASS' : 'HAS FAILURES');
+    }
+    renderOut();
+
+    // async Gemini-flow tests with a stubbed fetch (no real key, no network)
+    (function asyncAiTests() {
+      if (!window.fetch || !window.Promise) { out.push('SKIP fetch/promise unavailable'); renderOut(); return; }
+      var realFetch = window.fetch;
+      var prevKey = ai.key, prevEnabled = ai.enabled;
+      var sampleAi = 'جملة أولى قصيرة. جملة ثانية فيها فضول؟';
+      ai.key = 'TESTKEY-NOT-REAL'; ai.enabled = true;
+      window.fetch = function (url, init) {
+        var headerOk = !!(init && init.headers && init.headers['x-goog-api-key'] === 'TESTKEY-NOT-REAL');
+        var urlHasKey = String(url).indexOf('TESTKEY') >= 0 || String((init && init.body) || '').indexOf('TESTKEY') >= 0;
+        out.push((headerOk && !urlHasKey ? 'PASS' : 'FAIL') + ' key sent in header, never in URL/body');
+        return Promise.resolve({
+          ok: true,
+          json: function () {
+            return Promise.resolve({ status: 'completed', steps: [{ content: [{ type: 'text', text: '[curious] جملة أولى قصيرة… جملة ثانية فيها فضول؟' }] }] });
+          }
+        });
+      };
+      $('fullText').value = sampleAi;
+      $('totalTarget').value = '0:10';
+      setModel('v4');
+      doBuild();
+      setTimeout(function () {
+        t('gemini path output used', $('output').value.indexOf('[curious]') === 0);
+        t('gemini path labeled in summary', $('summaryBar').textContent.indexOf('Gemini') >= 0);
+        window.fetch = function () { return Promise.reject(new Error('network down')); };
+        doBuild();
+        setTimeout(function () {
+          t('fallback to rules on failure', $('output').value.length > 0 && $('summaryBar').textContent.indexOf('القواعد') >= 0);
+          window.fetch = realFetch;
+          ai.key = prevKey; ai.enabled = prevEnabled;
+          setBusy(false);
+          renderOut();
+        }, 700);
+      }, 700);
+    })();
   }
 })();
