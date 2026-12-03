@@ -296,6 +296,56 @@
     };
   }
 
+  // ---------- Gemini AI mode (pure helpers; network lives in app.js) ----------
+
+  // free-tier text models, tried in order (per ai.google.dev/gemini-api/docs/pricing)
+  var GEMINI_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+
+  function normalizeWords(text) {
+    var t = String(text)
+      .replace(BREAK_TAG, ' ')
+      .replace(TAG_RE, ' ')
+      .replace(AR_DIACRITICS, '')
+      .replace(/…/g, ' ')
+      .replace(/<[^>]*>/g, ' ')
+      .toLowerCase();
+    return t.split(/\s+/)
+      .map(function (w) { return w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''); })
+      .filter(function (w) { return /[\p{L}\p{N}]/u.test(w); });
+  }
+
+  // every original word must survive, unchanged and in order, after tags/ellipses are ignored
+  function wordsPreserved(orig, tagged) {
+    var a = normalizeWords(orig), b = normalizeWords(tagged);
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+
+  function cleanGeminiScript(raw) {
+    var t = String(raw || '').trim();
+    t = t.replace(/^```[a-zA-Z]*\s*/, '').replace(/```\s*$/, '').trim();
+    return t;
+  }
+
+  // system + user prompt for the Gemini Interactions API
+  function buildGeminiPrompt(text, targetSec, opts) {
+    opts = opts || {};
+    var rate = opts.rate || 2.4;
+    var sys = [
+      'You are an expert script preparer for the ElevenLabs text-to-speech model "Eleven v4".',
+      'Eleven v4 rules (from the official ElevenLabs docs):',
+      '- Eleven v4 has NO Speed setting and does NOT support SSML break tags. Never output "<break".',
+      '- Start the script with ONE descriptive style tag in square brackets, e.g. [calm, curious narration] or [serious, measured narration], chosen from the topic and mood of the text.',
+      '- Add short audio/emotion tags in square brackets (e.g. [whispers], [curious], [sighs], [excited]) only where the content clearly calls for them, at most one every two or three sentences.',
+      '- Pauses come ONLY from ellipses (…) and punctuation. Distribute … so the total spoken duration matches the target.',
+      '- NEVER change, delete, add, reorder, translate or reword any word of the text. Keep the Arabic text and its diacritics exactly as given.',
+      '- Output ONLY the tagged script: no explanations, no markdown fences, no title.'
+    ].join('\n');
+    var user = 'المدة المستهدفة: ' + Math.round(targetSec) + ' ثانية (' + formatDuration(targetSec) + '). سرعة صوت المستخدم التقريبية: ' + rate.toFixed(2) + ' كلمة/ثانية، والوقفة «…» ≈ 0.6 ثانية.\nوزّع الوقفات لتطابق المدة قدر الإمكان، وإن تعذّر ذلك فضع الوقفات الطبيعية فقط.\n\nالنص:\n' + text;
+    return { systemInstruction: sys, userPrompt: user, models: GEMINI_MODELS.slice() };
+  }
+
   // re-estimate after the user edits the output
   function refit(taggedText, targetSec, rate, model) {
     var words = countWords(taggedText);
@@ -323,6 +373,11 @@
     detectTopic: detectTopic,
     segmentText: segmentText,
     buildScript: buildScript,
-    refit: refit
+    refit: refit,
+    GEMINI_MODELS: GEMINI_MODELS,
+    normalizeWords: normalizeWords,
+    wordsPreserved: wordsPreserved,
+    cleanGeminiScript: cleanGeminiScript,
+    buildGeminiPrompt: buildGeminiPrompt
   };
 });
