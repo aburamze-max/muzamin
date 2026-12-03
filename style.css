@@ -110,3 +110,7 @@ button { font-family: inherit; }
 #output { background: var(--card2); font-size: 15.5px; line-height: 2.0; white-space: pre-wrap; }
 .chk.big { font-size: 13.5px; align-self: flex-end; padding-bottom: 12px; }
 .chk.big input { width: auto; }
+#aiCard .chk.big { align-self: flex-start; padding-bottom: 0; }
+#aiCard a { color: var(--accent); }
+#aiCard .row { align-items: flex-end; }
+#aiCard .row .ghost { margin-bottom: 12px; }
